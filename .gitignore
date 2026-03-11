@@ -1,0 +1,19 @@
+# Maven build output - never commit these!
+target/
+*.jar
+*.war
+*.class
+
+# VS Code
+.vscode/
+
+# IntelliJ
+.idea/
+*.iml
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Spring Boot logs
+*.log
