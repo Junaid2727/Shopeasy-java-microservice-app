@@ -1,0 +1,67 @@
+trigger:
+  branches:
+    include:
+      - main
+  paths:
+    include:
+      - product-service/**
+
+variables:
+  acrLoginServer: 'shopeasyacr.azurecr.io'
+  aksResourceGroup: 'shopeasy-rg'
+  aksClusterName: 'shopeasy-aks'
+  serviceName: 'product-service'
+  tag: '$(Build.BuildId)'
+
+pool:
+  name: Default
+# ↑ Defined ONCE at top level — applies to ALL stages!
+
+stages:
+- stage: Build
+  displayName: 'Build product-service'
+  jobs:
+  - job: Build
+    steps:
+    - task: Docker@2
+      displayName: 'Build and Push product-service'
+      inputs:
+        command: buildAndPush
+        repository: '$(serviceName)'
+        dockerfile: '$(serviceName)/Dockerfile'
+        containerRegistry: 'shopeasy-acr-connection'
+        tags: |
+          latest
+          $(tag)
+
+    - task: PublishPipelineArtifact@1
+      inputs:
+        targetPath: '$(Pipeline.Workspace)/s/k8s'
+        artifact: 'manifests'
+
+- stage: Deploy
+  displayName: 'Deploy product-service'
+  dependsOn: Build
+  condition: succeeded()
+  jobs:
+  - deployment: Deploy
+    environment: 'production'
+    strategy:
+      runOnce:
+        deploy:
+          steps:
+          - task: DownloadPipelineArtifact@2
+            inputs:
+              artifactName: 'manifests'
+              downloadPath: '$(Pipeline.Workspace)/manifests'
+
+          - task: KubernetesManifest@1
+            displayName: 'Deploy product-service to AKS'
+            inputs:
+              action: deploy
+              connectionType: 'azureResourceManager'
+              azureSubscriptionConnection: 'shopeasy-azure-connection'
+              azureResourceGroup: '$(aksResourceGroup)'
+              kubernetesCluster: '$(aksClusterName)'
+              manifests: '$(Pipeline.Workspace)/manifests/product-service-deployment.yaml'
+              containers: '$(acrLoginServer)/$(serviceName):$(tag)'
