@@ -1,0 +1,79 @@
+# ─── Deployment ───────────────────────────────────────────────
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: product-service
+  namespace: default
+  labels:
+    app: product-service
+spec:
+  replicas: 1
+  # ↑ How many pods to run (1 for cost saving)
+  selector:
+    matchLabels:
+      app: product-service
+  # ↑ This Deployment manages pods with label "app: product-service"
+  template:
+    metadata:
+      labels:
+        app: product-service
+    # ↑ Every pod created gets this label
+    spec:
+      containers:
+        - name: product-service
+          image: shopeasyacr.azurecr.io/product-service:latest
+          # ↑ Pull from our ACR
+          ports:
+            - containerPort: 8081
+          envFrom:
+            - configMapRef:
+                name: shopeasy-config
+          # ↑ Inject ALL values from ConfigMap as env variables
+          resources:
+            requests:
+              memory: "256Mi"
+              cpu: "200m"
+            limits:
+              memory: "512Mi"
+              cpu: "500m"
+          # ↑ Resource limits:
+          # requests = minimum guaranteed resources
+          # limits   = maximum allowed resources
+          # 200m cpu = 0.2 of one CPU core
+          # 256Mi    = 256 megabytes RAM
+          livenessProbe:
+            httpGet:
+              path: /actuator/health
+              port: 8081
+            initialDelaySeconds: 60
+            periodSeconds: 30
+          # ↑ livenessProbe: Is container alive?
+          # If /actuator/health fails → restart container
+          # initialDelaySeconds: wait 60s before first check
+          # (Spring Boot needs time to start)
+          readinessProbe:
+            httpGet:
+              path: /actuator/health
+              port: 8081
+            initialDelaySeconds: 60
+            periodSeconds: 10
+          # ↑ readinessProbe: Is container ready to receive traffic?
+          # If fails → remove from load balancer temporarily
+---
+# ─── Service ──────────────────────────────────────────────────
+apiVersion: v1
+kind: Service
+metadata:
+  name: product-service
+  namespace: default
+spec:
+  selector:
+    app: product-service
+  # ↑ Forward traffic to pods with label "app: product-service"
+  ports:
+    - protocol: TCP
+      port: 8081
+      targetPort: 8081
+  type: ClusterIP
+  # ↑ ClusterIP = only accessible inside the cluster
+  # Other services call: http://product-service:8081
